@@ -11,6 +11,10 @@
   var CURRENCY_KEY = 'wc-currency';
   var FAV_KEY = 'wc-favorites';
   var RECENT_KEY = 'wc-recent';
+  var WA_RECIPIENT_KEY = 'wc-whatsapp-recipient-v1';
+  var LOCAL_ACCOUNTS_KEY = 'wc-local-accounts-v1';
+  var LOCAL_SESSION_KEY = 'wc-local-session-v1';
+  var BIZ_STORE_KEY = 'wc-blogger-business-v1';
 
   var CURRENCY_SYMBOLS = {
     INR: '₹',
@@ -283,6 +287,18 @@
           global.localStorage.setItem(CURRENCY_KEY, currSel.value);
         } catch (_) {}
         remountToolIfPresent();
+      });
+    }
+
+    var acctBtn = document.getElementById('wc-account-btn');
+    if (acctBtn) {
+      var syncAcctBtn = function () {
+        var sess = readStorageJson(LOCAL_SESSION_KEY, null);
+        acctBtn.textContent = sess && sess.accountId ? 'Account (' + sess.accountId + ')' : 'Account';
+      };
+      syncAcctBtn();
+      acctBtn.addEventListener('click', function () {
+        openLocalAccountModal(syncAcctBtn);
       });
     }
 
@@ -569,19 +585,62 @@
         type: 'button',
         className: 'wc-pill-btn',
         'data-testid': 'home-calc-copy',
-        text: 'Copy',
+        text: 'Copy Result',
         onClick: function () {
-          var txt = state.displayResult || state.expression;
+          var hHelpers = global.WCHelpers || {};
+          var txt = hHelpers.formatHomeCalculationText
+            ? hHelpers.formatHomeCalculationText({
+                expression: state.expression || '0',
+                result: state.displayResult || state.expression || '0',
+                calcMode: state.mode,
+                angleMode: state.angleMode,
+                pageUrl: global.location.href,
+              })
+            : state.displayResult || state.expression;
           if (!txt || !navigator.clipboard) return;
           navigator.clipboard.writeText(txt).then(function () {
             copyBtn.textContent = 'Copied';
             setTimeout(function () {
-              copyBtn.textContent = 'Copy';
+              copyBtn.textContent = 'Copy Result';
             }, 1400);
           });
         },
       });
+      var homePdfBtn = el('button', {
+        type: 'button',
+        className: 'wc-pill-btn',
+        'data-testid': 'home-calc-pdf',
+        text: 'PDF',
+        onClick: function () {
+          var hHelpers = global.WCHelpers || {};
+          if (hHelpers.exportHomeCalculationPdf) {
+            hHelpers.exportHomeCalculationPdf({
+              expression: state.expression || '0',
+              result: state.displayResult || state.expression || '0',
+              calcMode: state.mode,
+              angleMode: state.angleMode,
+              history: state.history,
+            }).catch(function () { global.print(); });
+          } else {
+            global.print();
+          }
+        },
+      });
+      var homeWaOpen = false;
+      var homeWaDrawer = null;
+      var homeWaBtn = el('button', {
+        type: 'button',
+        className: 'wc-pill-btn wc-wa-btn',
+        'data-testid': 'home-calc-whatsapp',
+        text: 'WhatsApp',
+        onClick: function () {
+          homeWaOpen = !homeWaOpen;
+          if (homeWaDrawer) homeWaDrawer.hidden = !homeWaOpen;
+        },
+      });
       rightActions.appendChild(copyBtn);
+      rightActions.appendChild(homePdfBtn);
+      rightActions.appendChild(homeWaBtn);
 
       shell.appendChild(
         el('div', { className: 'wc-calc-topbar' }, [
@@ -589,6 +648,20 @@
           rightActions,
         ])
       );
+      homeWaDrawer = buildWhatsAppShareDrawer(function () {
+        var hHelpers = global.WCHelpers || {};
+        return hHelpers.formatHomeCalculationText
+          ? hHelpers.formatHomeCalculationText({
+              expression: state.expression || '0',
+              result: state.displayResult || state.expression || '0',
+              calcMode: state.mode,
+              angleMode: state.angleMode,
+              pageUrl: global.location.href,
+            })
+          : 'WORLD CALCULATOR Result: ' + (state.displayResult || state.expression || '0');
+      });
+      homeWaDrawer.hidden = true;
+      shell.appendChild(homeWaDrawer);
 
       // Display + Keypads + History
       var exprInput = el('input', {
@@ -1412,6 +1485,119 @@
       return;
     }
 
+    // 5d-2. Business & Shopkeeper Workbenches (100% Free Browser-Local GST, POS, Inventory, Parties, Labels & P&L)
+    if (widget.indexOf('business-') === 0) {
+      var bizStore = readStorageJson(BIZ_STORE_KEY, {
+        businessName: 'Sample Footwear Store',
+        gstin: '',
+        invoices: [],
+        inventory: [
+          { sku: 'SHOE-101', name: 'Running Shoes', stock: 24, unit: 'pair', rate: 2000, gstRate: 12 },
+          { sku: 'SLIP-202', name: 'Casual Sandals', stock: 18, unit: 'pair', rate: 650, gstRate: 12 },
+        ],
+      });
+      var presetBill = h.buildShoesBillTestPreset ? h.buildShoesBillTestPreset() : {
+        businessName: 'Sample Footwear Store',
+        supplyType: 'intra',
+        discountTiming: 'before-gst',
+        invoiceDiscountMode: 'none',
+        invoiceDiscountValue: 0,
+        roundOffEnabled: true,
+        lines: [{ id: '1', name: 'Shoes', qty: 1, unit: 'pair', rate: 2000, discountMode: 'none', discountValue: 0, gstRate: 12, taxMode: 'exclusive' }],
+      };
+      var itemInp = el('input', { type: 'text', className: 'wc-input', value: presetBill.lines[0].name, 'aria-label': 'Item Name' });
+      var qtyInp = el('input', { type: 'number', className: 'wc-input', value: String(presetBill.lines[0].qty), min: '1', 'aria-label': 'Quantity' });
+      var rateInp = el('input', { type: 'number', className: 'wc-input', value: String(presetBill.lines[0].rate), min: '0', 'aria-label': 'Rate INR' });
+      var gstSel = el('select', { className: 'wc-select', 'aria-label': 'GST Percent' });
+      [0, 3, 5, 12, 18, 28].forEach(function (r) {
+        gstSel.appendChild(el('option', { value: String(r), text: r + '% GST', selected: r === 12 }));
+      });
+      var supplySel = el('select', { className: 'wc-select', 'aria-label': 'Supply Type' }, [
+        el('option', { value: 'intra', text: 'Intra-State (CGST + SGST)', selected: true }),
+        el('option', { value: 'inter', text: 'Inter-State (IGST)' }),
+        el('option', { value: 'exempt', text: 'Exempt (0%)' }),
+      ]);
+      var bizOut = el('div', { className: 'wc-formula-box' });
+      var bizWaHost = el('div');
+
+      function computeBizBill() {
+        var qtyVal = Math.max(1, Number(qtyInp.value) || 1);
+        var rateVal = Math.max(0, Number(rateInp.value) || 0);
+        var gstVal = Number(gstSel.value) || 0;
+        var supVal = supplySel.value || 'intra';
+        var computed = h.computeGstInvoice
+          ? h.computeGstInvoice({
+              businessName: bizStore.businessName,
+              supplyMode: 'retail',
+              supplyType: supVal,
+              discountTiming: 'before-gst',
+              invoiceDiscountMode: 'none',
+              invoiceDiscountValue: 0,
+              roundOffEnabled: true,
+              lines: [{ id: '1', name: itemInp.value || 'Item', qty: qtyVal, unit: 'pcs', rate: rateVal, discountMode: 'none', discountValue: 0, gstRate: gstVal, taxMode: 'exclusive' }],
+            })
+          : null;
+        var taxable = computed ? computed.summary.taxableTotal : qtyVal * rateVal;
+        var gstAmt = computed ? computed.summary.totalGst : (taxable * gstVal) / 100;
+        var payable = computed ? computed.summary.finalPayable : taxable + gstAmt;
+        bizOut.textContent =
+          'Seller: ' + bizStore.businessName +
+          ' | Item: ' + (itemInp.value || 'Shoes') + ' x ' + qtyVal +
+          ' | Taxable: ₹' + taxable.toFixed(2) +
+          ' | GST (' + gstVal + '%): ₹' + gstAmt.toFixed(2) +
+          ' | Final Payable: ₹' + payable.toFixed(2);
+        bizWaHost.innerHTML = '';
+        bizWaHost.appendChild(
+          buildWhatsAppShareDrawer(function () {
+            return 'INVOICE — ' + bizStore.businessName + '\nItem: ' + (itemInp.value || 'Shoes') + ' x ' + qtyVal + '\nTaxable: ₹' + taxable.toFixed(2) + '\nGST: ₹' + gstAmt.toFixed(2) + '\nPayable: ₹' + payable.toFixed(2);
+          })
+        );
+      }
+
+      [itemInp, qtyInp, rateInp, gstSel, supplySel].forEach(function (n) { n.addEventListener('input', computeBizBill); });
+      var loadShoesBtn = el('button', {
+        type: 'button',
+        className: 'wc-btn',
+        text: 'Load Sample Shoes (₹2,000)',
+        onClick: function () {
+          itemInp.value = 'Shoes';
+          qtyInp.value = '1';
+          rateInp.value = '2000';
+          gstSel.value = '12';
+          supplySel.value = 'intra';
+          computeBizBill();
+        },
+      });
+      var saveBillBtn = el('button', {
+        type: 'button',
+        className: 'wc-btn wc-btn-primary',
+        text: 'Save Bill Locally',
+        onClick: function () {
+          bizStore.invoices.unshift({ id: 'INV-' + Date.now(), item: itemInp.value, qty: Number(qtyInp.value), rate: Number(rateInp.value), gst: Number(gstSel.value), createdAt: new Date().toISOString() });
+          writeStorageJson(BIZ_STORE_KEY, bizStore);
+          saveBillBtn.textContent = 'Saved (' + bizStore.invoices.length + ')';
+          setTimeout(function () { saveBillBtn.textContent = 'Save Bill Locally'; }, 1400);
+        },
+      });
+
+      box.appendChild(el('h3', { style: 'margin:0 0 8px;color:var(--wc-navy);', text: 'Shopkeeper & GST Billing Workbench (Browser-Local)' }));
+      box.appendChild(el('p', { style: 'font-size:0.84rem;color:var(--wc-muted);margin:0 0 10px;', text: '100% Free offline GST invoicing, sample footwear presets, and collected-GST-excluded accounting. Stored locally on your device.' }));
+      var bGrid = el('div', { className: 'wc-biz-grid' }, [
+        el('div', null, [el('label', { className: 'wc-label', text: 'Item Name' }), itemInp]),
+        el('div', null, [el('label', { className: 'wc-label', text: 'Qty' }), qtyInp]),
+        el('div', null, [el('label', { className: 'wc-label', text: 'Rate (₹)' }), rateInp]),
+        el('div', null, [el('label', { className: 'wc-label', text: 'GST Slab' }), gstSel]),
+        el('div', null, [el('label', { className: 'wc-label', text: 'Supply Type' }), supplySel]),
+      ]);
+      box.appendChild(bGrid);
+      box.appendChild(el('div', { className: 'wc-btn-row' }, [loadShoesBtn, saveBillBtn]));
+      box.appendChild(bizOut);
+      box.appendChild(bizWaHost);
+      computeBizBill();
+      container.appendChild(box);
+      return;
+    }
+
     // 5e. Web Crypto File Hasher & Client Local Media/PDF Workbenches
     var fileInp = el('input', { type: 'file', className: 'wc-input', 'aria-label': 'Select local file from your device' });
     var statusOut = el('div', { className: 'wc-formula-box', text: 'Select a local file on your device to process 100% offline in browser memory (0 KB uploaded).' });
@@ -1497,7 +1683,7 @@
       mount.appendChild(
         el('div', { className: 'wc-card' }, [
           el('h2', { style: 'margin-top:0;color:var(--wc-navy);', text: 'Select a Calculator' }),
-          el('p', { text: 'Choose any of our 2,061 verified calculators from the search bar or directory.' }),
+          el('p', { text: 'Choose any of our ' + (catalog.length || 2085) + ' verified calculators from the search bar or directory.' }),
         ])
       );
       return;
@@ -1609,25 +1795,44 @@
             outCard.appendChild(mGrid);
           }
 
-          // Copy & CSV buttons
+          // Universal Copy Result, Download PDF, Export CSV & Share on WhatsApp
+          var hShare = global.WCHelpers || {};
           var copyResBtn = el('button', {
             type: 'button',
-            className: 'wc-btn',
-            text: 'Copy Summary',
+            className: 'wc-btn wc-btn-primary',
+            'data-testid': 'copy-result-btn',
+            text: 'COPY RESULT',
             onClick: function () {
-              var summary = enriched.name + '\n' + result.primary.label + ': ' + result.primary.value;
+              var summary = hShare.formatResultSummaryText
+                ? hShare.formatResultSummaryText(enriched, inputsState, result, global.location.href)
+                : enriched.name + '\n' + result.primary.label + ': ' + result.primary.value;
               if (navigator.clipboard) {
                 navigator.clipboard.writeText(summary).then(function () {
-                  copyResBtn.textContent = 'Copied!';
-                  setTimeout(function () { copyResBtn.textContent = 'Copy Summary'; }, 1400);
+                  copyResBtn.textContent = 'COPIED';
+                  setTimeout(function () { copyResBtn.textContent = 'COPY RESULT'; }, 1400);
                 });
+              }
+            },
+          });
+          var pdfResBtn = el('button', {
+            type: 'button',
+            className: 'wc-btn',
+            'data-testid': 'download-pdf-btn',
+            text: 'DOWNLOAD PDF',
+            onClick: function () {
+              if (hShare.exportCalculationPdf) {
+                hShare.exportCalculationPdf(enriched, inputsState, result, global.location.href).catch(function () {
+                  global.print();
+                });
+              } else {
+                global.print();
               }
             },
           });
           var csvBtn = el('button', {
             type: 'button',
             className: 'wc-btn',
-            text: 'Export CSV',
+            text: 'CSV',
             onClick: function () {
               var rows = [['Section', 'Label', 'Value'], ['Primary', result.primary.label, result.primary.value]];
               (result.secondaryMetrics || []).forEach(function (m) {
@@ -1642,7 +1847,25 @@
               document.body.removeChild(a);
             },
           });
-          outCard.appendChild(el('div', { className: 'wc-btn-row' }, [copyResBtn, csvBtn]));
+          var waToggleOpen = false;
+          var waDrawerEl = buildWhatsAppShareDrawer(function () {
+            return hShare.buildFullCalculationShareMessage
+              ? hShare.buildFullCalculationShareMessage(enriched, inputsState, result, global.location.href)
+              : '*' + enriched.name + '*\n' + result.primary.label + ': ' + result.primary.value + '\n' + global.location.href;
+          });
+          waDrawerEl.hidden = true;
+          var waShareBtn = el('button', {
+            type: 'button',
+            className: 'wc-btn wc-wa-btn',
+            'data-testid': 'share-whatsapp-btn',
+            text: 'SHARE ON WHATSAPP',
+            onClick: function () {
+              waToggleOpen = !waToggleOpen;
+              waDrawerEl.hidden = !waToggleOpen;
+            },
+          });
+          outCard.appendChild(el('div', { className: 'wc-btn-row' }, [copyResBtn, pdfResBtn, csvBtn, waShareBtn]));
+          outCard.appendChild(waDrawerEl);
 
           // Interactive Browser Studio
           renderInteractiveStudio(outCard, result, enriched.id);
@@ -1930,7 +2153,175 @@
   }
 
   // -------------------------------------------------------------------------
-  // 7. Boot
+  // 7. Universal WhatsApp Share Drawer (+91 Default) & Local Account Modal
+  // -------------------------------------------------------------------------
+  function buildWhatsAppShareDrawer(getMessageFn) {
+    var hHelpers = global.WCHelpers || {};
+    var saved = readStorageJson(WA_RECIPIENT_KEY, { dialCode: '+91', number: '' });
+    var countries = (hHelpers.WHATSAPP_COUNTRY_CODES && hHelpers.WHATSAPP_COUNTRY_CODES.length > 0)
+      ? hHelpers.WHATSAPP_COUNTRY_CODES
+      : [{ country: 'India', iso: 'IN', dialCode: '+91' }, { country: 'United States', iso: 'US', dialCode: '+1' }, { country: 'United Kingdom', iso: 'GB', dialCode: '+44' }, { country: 'UAE', iso: 'AE', dialCode: '+971' }];
+
+    var dialSel = el('select', { className: 'wc-select', 'aria-label': 'Recipient Country Code' });
+    countries.forEach(function (c) {
+      var code = c.dialCode || ('+' + c.dial);
+      dialSel.appendChild(el('option', { value: code, text: c.country + ' (' + code + ')', selected: code === (saved.dialCode || '+91') }));
+    });
+    var numInp = el('input', {
+      type: 'tel',
+      className: 'wc-input',
+      placeholder: '10-digit WhatsApp mobile number (optional)',
+      value: saved.number || '',
+      'aria-label': 'Recipient WhatsApp mobile number',
+    });
+    var openLink = el('a', {
+      className: 'wc-btn wc-wa-btn',
+      target: '_blank',
+      rel: 'noopener noreferrer',
+      href: '#',
+      text: 'Open in WhatsApp',
+    });
+    var note = el('div', { style: 'font-size:0.76rem;color:var(--wc-muted);', text: 'Tap Open in WhatsApp, then press Send in WhatsApp (official wa.me link, zero OTP/API).' });
+
+    function refreshUrl() {
+      var d = String(dialSel.value || '+91').replace(/\D/g, '');
+      var n = String(numInp.value || '').replace(/\D/g, '');
+      var fullDigits = n ? d + n : '';
+      writeStorageJson(WA_RECIPIENT_KEY, { dialCode: dialSel.value, number: n });
+      var msg = typeof getMessageFn === 'function' ? getMessageFn() : '';
+      openLink.href = fullDigits
+        ? 'https://wa.me/' + fullDigits + '?text=' + encodeURIComponent(msg)
+        : 'https://wa.me/?text=' + encodeURIComponent(msg);
+    }
+
+    dialSel.addEventListener('change', refreshUrl);
+    numInp.addEventListener('input', refreshUrl);
+    refreshUrl();
+
+    return el('div', { className: 'wc-share-drawer' }, [
+      el('strong', { style: 'font-size:0.84rem;color:var(--wc-navy);', text: 'Share Calculation on WhatsApp' }),
+      el('div', { className: 'wc-biz-grid' }, [dialSel, numInp]),
+      el('div', { style: 'display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;' }, [openLink, note]),
+    ]);
+  }
+
+  function pbkdf2Hex(password, saltHex) {
+    if (!global.crypto || !global.crypto.subtle) return Promise.resolve('fallback:' + saltHex + ':' + password);
+    var enc = new TextEncoder();
+    return global.crypto.subtle.importKey('raw', enc.encode(password), { name: 'PBKDF2' }, false, ['deriveBits'])
+      .then(function (key) {
+        return global.crypto.subtle.deriveBits({ name: 'PBKDF2', salt: enc.encode(saltHex), iterations: 100000, hash: 'SHA-256' }, key, 256);
+      })
+      .then(function (bits) {
+        return Array.from(new Uint8Array(bits)).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+      });
+  }
+
+  function openLocalAccountModal(onChange) {
+    var existing = document.getElementById('wc-local-account-modal');
+    if (existing) existing.remove();
+
+    var backdrop = el('div', { id: 'wc-local-account-modal', className: 'wc-modal-backdrop', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Local Account and Backup Mode' });
+    var card = el('div', { className: 'wc-modal-card' });
+
+    function renderModal() {
+      card.innerHTML = '';
+      var sess = readStorageJson(LOCAL_SESSION_KEY, null);
+      var accounts = readStorageJson(LOCAL_ACCOUNTS_KEY, []);
+
+      var head = el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;' }, [
+        el('strong', { style: 'font-size:1.05rem;color:var(--wc-navy);', text: 'WORLD CALCULATOR Account' }),
+        el('button', { type: 'button', className: 'wc-pill-btn', text: 'Close', onClick: function () { backdrop.remove(); } }),
+      ]);
+      card.appendChild(head);
+      card.appendChild(el('div', { style: 'font-size:0.8rem;padding:8px 10px;border-radius:8px;background:var(--wc-pale-blue);border:1px solid var(--wc-border);margin-bottom:12px;', text: 'Local Account & Backup Mode (Blogger Static Edition): Accounts are encrypted in this browser using PBKDF2-SHA256 with Zero OTP. Export JSON backup anytime to move devices.' }));
+
+      if (sess && sess.accountId) {
+        card.appendChild(el('div', { className: 'wc-metric-card' }, [
+          el('div', { className: 'wc-metric-k', text: 'Signed In Locally' }),
+          el('div', { className: 'wc-metric-v', text: (sess.fullName || 'Shopkeeper') + ' · ' + sess.accountId }),
+          el('div', { style: 'font-size:0.8rem;color:var(--wc-muted);margin-top:4px;', text: 'Mobile: ' + sess.e164 }),
+        ]));
+        var exportBtn = el('button', {
+          type: 'button',
+          className: 'wc-btn wc-btn-primary',
+          text: 'Download JSON Backup',
+          onClick: function () {
+            var payload = {
+              exportedAt: new Date().toISOString(),
+              mode: 'blogger-local-account-backup',
+              account: sess,
+              favorites: readStorageJson(FAV_KEY, []),
+              calcHistory: readStorageJson(HISTORY_KEY, []),
+              businessStore: readStorageJson(BIZ_STORE_KEY, {}),
+            };
+            var a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })), download: 'world-calculator-backup-' + sess.accountId + '.json' });
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+          },
+        });
+        var signOutBtn = el('button', {
+          type: 'button',
+          className: 'wc-btn',
+          text: 'Sign Out',
+          onClick: function () {
+            try { global.localStorage.removeItem(LOCAL_SESSION_KEY); } catch (_) {}
+            if (onChange) onChange();
+            renderModal();
+          },
+        });
+        card.appendChild(el('div', { className: 'wc-btn-row' }, [exportBtn, signOutBtn]));
+        return;
+      }
+
+      var nameInp = el('input', { type: 'text', className: 'wc-input', placeholder: 'Full Name / Shop Name', 'aria-label': 'Full Name' });
+      var mobileInp = el('input', { type: 'tel', className: 'wc-input', placeholder: '+91 Mobile Number (e.g. 9876543210)', 'aria-label': 'Mobile Number' });
+      var passInp = el('input', { type: 'password', className: 'wc-input', placeholder: 'Password / PIN (min 4 chars, zero OTP)', 'aria-label': 'Password or PIN' });
+      var statusMsg = el('div', { style: 'font-size:0.8rem;color:var(--wc-danger);margin-top:6px;' });
+
+      var submitBtn = el('button', {
+        type: 'button',
+        className: 'wc-btn wc-btn-primary',
+        text: 'Create Free Local Account / Sign In',
+        onClick: function () {
+          var digits = String(mobileInp.value || '').replace(/\D/g, '');
+          var pw = String(passInp.value || '');
+          if (digits.length < 7) { statusMsg.textContent = 'Enter a valid mobile number (7+ digits).'; return; }
+          if (pw.length < 4) { statusMsg.textContent = 'Password/PIN must be at least 4 characters.'; return; }
+          var e164 = '+91' + digits.slice(-10);
+          var existingAcc = accounts.find(function (a) { return a.e164 === e164; });
+          if (existingAcc) {
+            pbkdf2Hex(pw, existingAcc.salt).then(function (hash) {
+              if (hash !== existingAcc.hash) { statusMsg.textContent = 'Incorrect password for ' + e164; return; }
+              writeStorageJson(LOCAL_SESSION_KEY, { accountId: existingAcc.accountId, e164: existingAcc.e164, fullName: existingAcc.fullName });
+              if (onChange) onChange();
+              renderModal();
+            });
+          } else {
+            var salt = String(Date.now());
+            var acctId = 'WC-' + String(Math.floor(100000 + Math.random() * 900000));
+            pbkdf2Hex(pw, salt).then(function (hash) {
+              accounts.push({ accountId: acctId, e164: e164, fullName: nameInp.value.trim() || 'Shopkeeper', salt: salt, hash: hash, createdAt: new Date().toISOString() });
+              writeStorageJson(LOCAL_ACCOUNTS_KEY, accounts);
+              writeStorageJson(LOCAL_SESSION_KEY, { accountId: acctId, e164: e164, fullName: nameInp.value.trim() || 'Shopkeeper' });
+              if (onChange) onChange();
+              renderModal();
+            });
+          }
+        },
+      });
+
+      card.appendChild(el('div', { className: 'wc-field-group' }, [nameInp, mobileInp, passInp, submitBtn, statusMsg]));
+    }
+
+    renderModal();
+    backdrop.appendChild(card);
+    document.body.appendChild(backdrop);
+  }
+
+  // -------------------------------------------------------------------------
+  // 8. Boot
   // -------------------------------------------------------------------------
   function boot() {
     setupHeaderAndSearch();

@@ -1035,7 +1035,95 @@ html.dark .wc-key-ac {
   .wc-search-strip,
   .wc-footer,
   .wc-btn-row,
+  .wc-share-drawer,
+  .wc-ad-slot,
+  .wc-modal-backdrop,
   .no-print {
     display: none !important;
   }
 }
+
+/* Disabled AdSense Placeholder Slot (Zero Scripts Until Approved) */
+.wc-ad-slot {
+  border: 1.5px dashed var(--wc-border-strong);
+  background: var(--wc-light-gray);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-top: 18px;
+  min-height: 76px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 3px;
+}
+
+.wc-ad-slot-kicker {
+  font-family: var(--wc-font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--wc-blue);
+}
+
+.wc-ad-slot-sub {
+  font-size: 0.78rem;
+  color: var(--wc-muted);
+}
+
+/* Universal Share & WhatsApp Drawer */
+.wc-wa-btn {
+  background: #0F766E;
+  border-color: #115E59;
+  color: #FFFFFF;
+}
+
+.wc-wa-btn:hover {
+  background: #115E59;
+  color: #FFFFFF;
+}
+
+.wc-share-drawer {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--wc-border-strong);
+  background: var(--wc-pale-blue);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Local Account Modal & Business Controls */
+.wc-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(7, 59, 105, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 200;
+}
+
+.wc-modal-card {
+  width: 100%;
+  max-width: 500px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--wc-surface);
+  color: var(--wc-text);
+  border: 1.5px solid var(--wc-border-strong);
+  border-radius: 14px;
+  padding: 18px;
+  box-shadow: 0 20px 44px rgba(7, 59, 105, 0.28);
+}
+
+.wc-biz-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+}
+
