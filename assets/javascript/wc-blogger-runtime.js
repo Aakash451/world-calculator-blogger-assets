@@ -2335,9 +2335,15 @@
     remountToolIfPresent();
   };
 
+  function startBoot() {
+    loadScriptOnce('https://cdn.jsdelivr.net/gh/Aakash451/world-calculator-blogger-assets@main/assets/javascript/wc-post-url-map.js')
+      .then(boot)
+      .catch(function () { boot(); });
+  }
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', boot);
+    document.addEventListener('DOMContentLoaded', startBoot);
   } else {
-    boot();
+    startBoot();
   }
 })(typeof window !== 'undefined' ? window : globalThis);
